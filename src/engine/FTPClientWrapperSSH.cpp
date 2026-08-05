@@ -511,6 +511,30 @@ int FTPClientWrapperSSH::connect_ssh() {
 	return 0;
 }
 
+// Render an SSH_AUTH_METHOD_* bitmask as a readable list, so the output
+// window can show WHICH methods the server offers and which were tried —
+// previously every per-method result was debug-only and a failing user saw
+// nothing but "Unable to authenticate" (issue #2).
+static void methodsToString(int methods, char* buf, size_t len) {
+	buf[0] = 0;
+	struct { int bit; const char* name; } names[] = {
+		{ SSH_AUTH_METHOD_PUBLICKEY,   "public-key" },
+		{ SSH_AUTH_METHOD_PASSWORD,    "password" },
+		{ SSH_AUTH_METHOD_INTERACTIVE, "keyboard-interactive" },
+		{ SSH_AUTH_METHOD_HOSTBASED,   "host-based" },
+		{ SSH_AUTH_METHOD_GSSAPI_MIC,  "gssapi" },
+	};
+	for (size_t i = 0; i < sizeof(names)/sizeof(names[0]); ++i) {
+		if (methods & names[i].bit) {
+			if (buf[0])
+				strlcat(buf, ", ", len);
+			strlcat(buf, names[i].name, len);
+		}
+	}
+	if (!buf[0])
+		strlcpy(buf, "(none)", len);
+}
+
 int FTPClientWrapperSSH::authenticate(ssh_session session) {
 	int methods = 0;
 	int authres = 0;
@@ -546,8 +570,24 @@ int FTPClientWrapperSSH::authenticate(ssh_session session) {
 			return -1;
 		}
 
+		int offeredMethods = methods;
+		if (retries == 0) {
+			char offered[160];
+			methodsToString(offeredMethods, offered, sizeof(offered));
+			OutMsg("[SFTP] Server accepts: %s", offered);
+		}
+
 		//Filter out methods client does not wish to use
 		methods &= m_acceptedMethods;
+
+		// If the profile has some of the server's methods disabled, say so —
+		// the most common "Unable to authenticate" is a server that only
+		// takes public-key while the profile only has password enabled.
+		if (retries == 0 && methods != offeredMethods) {
+			char enabled[160];
+			methodsToString(methods, enabled, sizeof(enabled));
+			OutMsg("[SFTP] Enabled in this profile: %s", enabled);
+		}
 
 		if ((authres == SSH_AUTH_DENIED || authres == SSH_AUTH_PARTIAL) && (methods & SSH_AUTH_METHOD_PUBLICKEY)) {
 			authres = authenticate_key(session);
@@ -578,7 +618,8 @@ int FTPClientWrapperSSH::authenticate(ssh_session session) {
 		retries++;
 	} while (authres == SSH_AUTH_PARTIAL && retries <= maxRetries);
 
-	OutErr("[SFTP] Unable to authenticate");
+	OutErr("[SFTP] Unable to authenticate. Check the username, password/key file "
+	       "and the enabled methods on the profile's Authentication tab.");
 
 	return -1;
 }
@@ -605,7 +646,7 @@ int FTPClientWrapperSSH::authenticate_key(ssh_session session) {
 	ssh_key_free(privkey);
 
 	if (rc == SSH_AUTH_DENIED) {
-		OutDebug("[SFTP] Key authentication denied.");
+		OutMsg("[SFTP] Private key authentication denied by the server.");
 	}
 
 	return rc;
@@ -616,7 +657,7 @@ int FTPClientWrapperSSH::authenticate_password(ssh_session session) {
 
 	rc = ssh_userauth_password(session, NULL, m_password);
 	if (rc == SSH_AUTH_DENIED) {
-		OutDebug("[SFTP] Password authentication denied.");
+		OutMsg("[SFTP] Password authentication denied by the server.");
 	}
 
 	return rc;
@@ -643,7 +684,7 @@ int FTPClientWrapperSSH::authenticate_kbinteractive(ssh_session session) {
 	}
 
 	if (rc == SSH_AUTH_DENIED) {
-		OutDebug("[SFTP] Keyboard interactive authentication denied.");
+		OutMsg("[SFTP] Keyboard-interactive authentication denied by the server.");
 	}
 
 	return rc;

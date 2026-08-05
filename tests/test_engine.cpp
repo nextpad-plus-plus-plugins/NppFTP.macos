@@ -50,6 +50,15 @@ int main(int argc, char** argv) {
 	FTPClientWrapper* w = nullptr;
 	if (strcmp(mode, "sftp") == 0) {
 		FTPClientWrapperSSH* s = new FTPClientWrapperSSH(host, port, user, pass);
+		// Optional key auth for headless testing: NPPFTP_TEST_KEY=<path>
+		// [NPPFTP_TEST_PASSPHRASE=<pw>] switches the wrapper to key-only.
+		const char* keyFile = getenv("NPPFTP_TEST_KEY");
+		if (keyFile && keyFile[0]) {
+			s->SetKeyFile(keyFile);
+			const char* pp = getenv("NPPFTP_TEST_PASSPHRASE");
+			if (pp) s->SetPassphrase(pp);
+			s->SetAcceptedMethods(Method_Key);
+		}
 		w = s;
 	} else {
 		FTPClientWrapperSSL* s = new FTPClientWrapperSSL(host, port, user, pass);
