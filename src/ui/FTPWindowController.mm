@@ -535,6 +535,25 @@ int FTPWindowController::Create(void*, void*, int, int) {
 		// Register both docked panels (host strong-retains the views; both start hidden).
 		m_panelHandle  = (void*)hostMsg(NPPM_DMM_REGISTERPANEL, (uintptr_t)panel,    (intptr_t)"NppFTP");
 		m_outputHandle = (void*)hostMsg(NPPM_DMM_REGISTERPANEL, (uintptr_t)outPanel, (intptr_t)"NppFTP - Output");
+
+		// Declare restore metadata (NPPM_DMM_SETPANELINFO, host ≥ 1.1.0) so a
+		// main panel visible at quit reopens at the next launch via "Show
+		// NppFTP Window" (cmdIndex 0 — a plain toggle, never connects). The
+		// output panel deliberately stays undeclared: it has no dedicated
+		// show command, and replaying the shared toggle twice would close
+		// what the first replay opened. Older hosts return 0; ignored.
+		if (m_panelHandle) {
+#ifndef NPPM_DMM_SETPANELINFO
+			// Local copy, matches the host's NppPluginInterfaceMac.h (this
+			// repo's bundled header predates the message).
+			typedef struct { const char *moduleName; int32_t cmdIndex; } NppPanelInfo;
+#define NPPM_DMM_SETPANELINFO (NPPMSG + 505)
+#endif
+			NppPanelInfo info;
+			info.moduleName = "NppFTP";
+			info.cmdIndex   = 0;
+			hostMsg(NPPM_DMM_SETPANELINFO, (uintptr_t)m_panelHandle, (intptr_t)&info);
+		}
 	}
 	return 0;
 }
