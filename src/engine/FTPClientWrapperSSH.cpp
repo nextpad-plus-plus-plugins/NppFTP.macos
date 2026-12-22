@@ -540,6 +540,10 @@ int FTPClientWrapperSSH::authenticate(ssh_session session) {
 	int authres = 0;
 	int retries = 0;
 	const int maxRetries = 5;
+	// The agent authenticates with public keys, so it needs that method even
+	// when key *file* authentication is disabled in the profile.
+	const unsigned int enabledMethods =
+		m_acceptedMethods | (m_useAgent ? SSH_AUTH_METHOD_PUBLICKEY : 0);
 
 	authres = ssh_userauth_none(session, NULL);
 	if (authres == SSH_AUTH_AGAIN)
@@ -578,7 +582,7 @@ int FTPClientWrapperSSH::authenticate(ssh_session session) {
 		}
 
 		//Filter out methods client does not wish to use
-		methods &= m_acceptedMethods;
+		methods &= enabledMethods;
 
 		// If the profile has some of the server's methods disabled, say so —
 		// the most common "Unable to authenticate" is a server that only
@@ -589,7 +593,15 @@ int FTPClientWrapperSSH::authenticate(ssh_session session) {
 			OutMsg("[SFTP] Enabled in this profile: %s", enabled);
 		}
 
-		if ((authres == SSH_AUTH_DENIED || authres == SSH_AUTH_PARTIAL) && (methods & SSH_AUTH_METHOD_PUBLICKEY)) {
+		// Agent first, like ssh(1): it needs neither a key file nor a passphrase.
+		if (m_useAgent && (authres == SSH_AUTH_DENIED || authres == SSH_AUTH_PARTIAL) && (methods & SSH_AUTH_METHOD_PUBLICKEY)) {
+			authres = authenticate_agent(session);
+			// After a partial success the server asks for something else.
+			if (authres == SSH_AUTH_PARTIAL)
+				methods = ssh_auth_list(session) & enabledMethods;
+		}
+
+		if ((authres == SSH_AUTH_DENIED || authres == SSH_AUTH_PARTIAL) && (methods & m_acceptedMethods & SSH_AUTH_METHOD_PUBLICKEY)) {
 			authres = authenticate_key(session);
 		}
 
@@ -618,10 +630,41 @@ int FTPClientWrapperSSH::authenticate(ssh_session session) {
 		retries++;
 	} while (authres == SSH_AUTH_PARTIAL && retries <= maxRetries);
 
-	OutErr("[SFTP] Unable to authenticate. Check the username, password/key file "
+	OutErr("[SFTP] Unable to authenticate. Check the username, password/key file/SSH agent "
 	       "and the enabled methods on the profile's Authentication tab.");
 
 	return -1;
+}
+
+// Offers the keys held by a running ssh-agent. libssh finds the agent through
+// IdentityAgent in ~/.ssh/config, else through SSH_AUTH_SOCK. A failure here is
+// not fatal: the other enabled methods still get their turn.
+int FTPClientWrapperSSH::authenticate_agent(ssh_session session) {
+	int rc = ssh_userauth_agent(session, NULL);
+	if (rc == SSH_AUTH_SUCCESS || rc == SSH_AUTH_PARTIAL)
+		return rc;
+
+	// The server hung up mid-way. libssh may report that as SSH_AUTH_AGAIN, so
+	// look at the connection itself rather than at the return code.
+	if (!ssh_is_connected(session)) {
+		OutErr("[SFTP] The server closed the connection while the SSH agent was in use: too many "
+		       "keys for its limit (set IdentitiesOnly and IdentityFile for this host in "
+		       "~/.ssh/config), or a confirmation left waiting too long.");
+		return SSH_AUTH_ERROR;
+	}
+
+	// A signature the agent refuses comes back as an error, not as "denied".
+	if (rc == SSH_AUTH_ERROR) {
+		OutMsg("[SFTP] SSH agent could not sign the request (declined or agent locked?).");
+		return SSH_AUTH_DENIED;
+	}
+
+	if (rc == SSH_AUTH_DENIED) {
+		OutMsg("[SFTP] SSH agent authentication failed: agent not reachable, no keys in it, "
+		       "or the server rejected them all. Check with \"ssh-add -l\".");
+	}
+
+	return rc;
 }
 
 int FTPClientWrapperSSH::authenticate_key(ssh_session session) {

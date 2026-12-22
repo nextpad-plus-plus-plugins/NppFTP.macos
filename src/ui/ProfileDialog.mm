@@ -62,7 +62,7 @@ static NSString* sutf8(const char* s) { return [NSString stringWithUTF8String:s 
 @property (strong) NSTextField* edTimeout; @property (strong) NSTextField* edInitDir;
 @property (strong) NSTextField* edNoop;
 // Authentication
-@property (strong) NSButton* ckKey; @property (strong) NSButton* ckPassword; @property (strong) NSButton* ckInteractive;
+@property (strong) NSButton* ckAgent; @property (strong) NSButton* ckKey; @property (strong) NSButton* ckPassword; @property (strong) NSButton* ckInteractive;
 @property (strong) NSTextField* edKeyFile; @property (strong) NSTextField* edPassphrase; @property (strong) NSButton* ckAskPassphrase;
 // Transfers
 @property (strong) NSButton* rbActive; @property (strong) NSButton* rbPassive;
@@ -135,17 +135,19 @@ static NSString* sutf8(const char* s) { return [NSString stringWithUTF8String:s 
 - (NSTabViewItem*)tabAuth {
 	NSTabViewItem* it = [[NSTabViewItem alloc] initWithIdentifier:@"auth"]; it.label = @"Authentication";
 	NSView* v = it.view;
-	self.ckKey = mkCheck(v, @"Try private key file authentication", 16, 330, 340);
-	self.ckPassword = mkCheck(v, @"Try password authentication", 16, 306, 340);
-	self.ckInteractive = mkCheck(v, @"Try keyboard interactive authentication", 16, 282, 340);
-	for (NSButton* b in @[self.ckKey, self.ckPassword, self.ckInteractive]) { b.target = self; b.action = @selector(commit); }
-	mkLabel(v, @"Private key file:", 16, 246, 160);
-	self.edKeyFile = mkEdit(v, 16, 222, 396, NO); self.edKeyFile.delegate = self;
+	self.ckAgent = mkCheck(v, @"Try SSH agent authentication", 16, 330, 340);
+	self.ckKey = mkCheck(v, @"Try private key file authentication", 16, 306, 340);
+	self.ckPassword = mkCheck(v, @"Try password authentication", 16, 282, 340);
+	self.ckInteractive = mkCheck(v, @"Try keyboard interactive authentication", 16, 258, 340);
+	for (NSButton* b in @[self.ckAgent, self.ckKey, self.ckPassword, self.ckInteractive]) { b.target = self; b.action = @selector(commit); }
+	mkLabel(v, @"Private key file:", 16, 222, 160);
+	self.edKeyFile = mkEdit(v, 16, 198, 396, NO); self.edKeyFile.delegate = self;
 	NSButton* kb = [NSButton buttonWithTitle:@"…" target:self action:@selector(browseKeyFile:)];
-	kb.frame = NSMakeRect(420, 222, 36, 22); kb.bezelStyle = NSBezelStyleRounded; [v addSubview:kb];
-	mkLabel(v, @"Passphrase:", 16, 190, 120);
-	self.edPassphrase = mkEdit(v, 16, 166, 290, YES); self.edPassphrase.delegate = self;
-	self.ckAskPassphrase = mkCheck(v, @"Ask every time", 314, 168, 150); self.ckAskPassphrase.target = self; self.ckAskPassphrase.action = @selector(commit);
+	kb.frame = NSMakeRect(420, 198, 36, 22); kb.bezelStyle = NSBezelStyleRounded; [v addSubview:kb];
+	mkLabel(v, @"Passphrase:", 16, 166, 120);
+	self.edPassphrase = mkEdit(v, 16, 142, 290, YES); self.edPassphrase.delegate = self;
+	self.ckAskPassphrase = mkCheck(v, @"Ask every time", 314, 144, 150); self.ckAskPassphrase.target = self; self.ckAskPassphrase.action = @selector(commit);
+	mkLabel(v, @"Hint: the SSH agent offers the keys listed by \"ssh-add -l\".", 16, 108, 440);
 	return it;
 }
 
@@ -264,6 +266,7 @@ static NSString* sutf8(const char* s) { return [NSString stringWithUTF8String:s 
 	self.edInitDir.stringValue = sutf8(_cur->GetInitialDir());
 	self.edNoop.stringValue = [NSString stringWithFormat:@"%d", _cur->GetNoOp()];
 	AuthenticationMethods m = _cur->GetAcceptedMethods();
+	self.ckAgent.state = _cur->GetUseAgent() ? NSControlStateValueOn : NSControlStateValueOff;
 	self.ckKey.state = (m & Method_Key) ? NSControlStateValueOn : NSControlStateValueOff;
 	self.ckPassword.state = (m & Method_Password) ? NSControlStateValueOn : NSControlStateValueOff;
 	self.ckInteractive.state = (m & Method_Interactive) ? NSControlStateValueOn : NSControlStateValueOff;
@@ -301,6 +304,7 @@ static NSString* sutf8(const char* s) { return [NSString stringWithUTF8String:s 
 	if (self.ckPassword.state == NSControlStateValueOn) methods |= Method_Password;
 	if (self.ckInteractive.state == NSControlStateValueOn) methods |= Method_Interactive;
 	_cur->SetAcceptedMethods((AuthenticationMethods)methods);
+	_cur->SetUseAgent(self.ckAgent.state == NSControlStateValueOn);
 	_cur->SetKeyFile(self.edKeyFile.stringValue.UTF8String);
 	_cur->SetPassphrase(self.edPassphrase.stringValue.UTF8String);
 	_cur->SetAskPassphrase(self.ckAskPassphrase.state == NSControlStateValueOn);

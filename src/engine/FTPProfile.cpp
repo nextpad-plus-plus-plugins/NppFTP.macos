@@ -186,7 +186,9 @@ FTPClientWrapper* FTPProfile::CreateWrapper() {
 		password = SU::strdup(m_password);
 	}
 
-	if (m_securityMode == Mode_SFTP && m_askPassphrase) {
+	// An agent-only profile has no key file to decrypt, so don't ask for its passphrase.
+	const bool agentWithoutKeyFile = m_useAgent && !(m_acceptedMethods & Method_Key);
+	if (m_securityMode == Mode_SFTP && m_askPassphrase && !agentWithoutKeyFile) {
 		InputDialog passDialog;
 		int ret = passDialog.Create(_MainOutputWindow, TEXT("Enter passphrase"), TEXT("Please enter the passphrase to decrypt private key:"), TEXT(""), true);
 		if (ret == 1) {

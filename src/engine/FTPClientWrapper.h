@@ -192,6 +192,7 @@ protected:
 
 	int						connect_ssh();
 	int 					authenticate(ssh_session session);
+	int 					authenticate_agent(ssh_session session);
 	int 					authenticate_key(ssh_session session);
 	int 					authenticate_password(ssh_session session);
 	int 					authenticate_kbinteractive(ssh_session session);
