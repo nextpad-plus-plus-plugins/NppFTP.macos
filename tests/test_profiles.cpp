@@ -60,6 +60,7 @@ int main() {
 
 	CHECK(profs.size() == 3, "create: 3 profiles built");
 	CHECK(profs[0]->AddRef() == 2 && profs[0]->Release() == 1, "create: each profile owned at refcount 1");
+	profs[0]->SetUseAgent(true);
 
 	// ── round-trip: save -> load (loaded profiles must also be refcount 1) ──
 	std::string xml = saveTo(profs);
@@ -70,6 +71,8 @@ int main() {
 	CHECK(loaded.size() == 3, "load: 3 profiles back");
 	FTPProfile* lA = findByName(loaded, "srvA");
 	CHECK(lA && std::string(lA->GetHostname()) == "a.example", "round-trip: fields preserved (hostname)");
+	CHECK(lA && lA->GetUseAgent() && findByName(loaded, "srvB") && !findByName(loaded, "srvB")->GetUseAgent(),
+	      "round-trip: SSH agent flag preserved, off by default");
 	CHECK(lA && lA->AddRef() == 2 && lA->Release() == 1, "load: loaded profile owned at refcount 1 (the fix)");
 	FTPProfile* lEmpty = findByName(loaded, "");
 	CHECK(lEmpty && std::string(lEmpty->GetParent()) == "/Empty", "round-trip: folder dummy parent preserved");

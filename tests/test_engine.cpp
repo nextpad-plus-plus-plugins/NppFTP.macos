@@ -59,6 +59,12 @@ int main(int argc, char** argv) {
 			if (pp) s->SetPassphrase(pp);
 			s->SetAcceptedMethods(Method_Key);
 		}
+		// NPPFTP_TEST_AGENT=1 authenticates with the running ssh-agent only;
+		// together with NPPFTP_TEST_KEY the key file is the fallback.
+		if (getenv("NPPFTP_TEST_AGENT")) {
+			s->SetUseAgent(true);
+			if (!keyFile || !keyFile[0]) s->SetAcceptedMethods((AuthenticationMethods)0);
+		}
 		w = s;
 	} else {
 		FTPClientWrapperSSL* s = new FTPClientWrapperSSL(host, port, user, pass);
